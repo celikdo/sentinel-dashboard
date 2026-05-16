@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WiFi CO & Fire Sentinel</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d0d0d;
+      --surface:   #1a1a1a;
+      --border:    #2a2a2a;
+      --text:      #e0e0e0;
+      --muted:     #666;
+      --green:     #22c55e;
+      --orange:    #f97316;
+      --red:       #ef4444;
+      --blue:      #3b82f6;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── HEADER ── */
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    header h1 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: var(--text);
+    }
+
+    #conn-status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    #conn-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+
+    #conn-dot.connected    { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    #conn-dot.disconnected { background: var(--red);   box-shadow: 0 0 6px var(--red); }
+
+    /* ── STATUS BANNER ── */
+    #status-banner {
+      margin: 20px 24px 0;
+      padding: 16px 24px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.4s, background 0.4s;
+    }
+
+    #status-banner.NORMAL  { border-color: var(--green);  background: rgba(34,197,94,0.07); }
+    #status-banner.WARNING { border-color: var(--orange); background: rgba(249,115,22,0.07); }
+    #status-banner.ALARM   { border-color: var(--red);    background: rgba(239,68,68,0.10); }
+
+    #status-label {
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      transition: color 0.4s;
+    }
+
+    #status-banner.NORMAL  #status-label { color: var(--green); }
+    #status-banner.WARNING #status-label { color: var(--orange); }
+    #status-banner.ALARM   #status-label { color: var(--red); }
+
+    #status-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    #last-update {
+      font-size: 0.75rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* ── CARDS ── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 16px 24px 0;
+    }
+
+    @media (max-width: 700px) {
+      .cards { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 380px) {
+      .cards { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .card-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .card-value {
+      font-size: 1.9rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .card-unit {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* ── DETAIL ROW ── */
+    .detail-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 12px 24px 0;
+    }
+
+    @media (max-width: 600px) {
+      .detail-row { grid-template-columns: 1fr; }
+    }
+
+    .detail-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .detail-card .d-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .detail-card .d-value {
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .state-tag {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    .tag-NORMAL  { background: rgba(34,197,94,0.15);  color: var(--green); }
+    .tag-WARNING { background: rgba(249,115,22,0.15); color: var(--orange); }
+    .tag-ALARM   { background: rgba(239,68,68,0.15);  color: var(--red); }
+    .tag-unknown { background: rgba(102,102,102,0.15); color: var(--muted); }
+
+    /* ── GRAPH ── */
+    .chart-section {
+      margin: 16px 24px 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      flex: 1;
+    }
+
+    .chart-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chart-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+    }
+
+    .chart-legend {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    canvas { width: 100% !important; }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ── -->
+<header>
+  <h1>WiFi CO &amp; Fire Sentinel</h1>
+  <div id="conn-status">
+    <div id="conn-dot"></div>
+    <span id="conn-label">Connecting…</span>
+  </div>
+</header>
+
+<!-- ── STATUS BANNER ── -->
+<div id="status-banner">
+  <div>
+    <div id="status-label">—</div>
+    <div id="status-sub">Waiting for data…</div>
+  </div>
+  <div id="last-update">—</div>
+</div>
+
+<!-- ── SENSOR CARDS ── -->
+<div class="cards">
+  <div class="card">
+    <div class="card-label">Temperature</div>
+    <div class="card-value" id="val-temp">—</div>
+    <div class="card-unit">°C</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Humidity</div>
+    <div class="card-value" id="val-hum">—</div>
+    <div class="card-unit">%</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Smoke Ratio</div>
+    <div class="card-value" id="val-smoke">—</div>
+    <div class="card-unit">live / baseline</div>
+  </div>
+  <div class="card">
+    <div class="card-label">CO Ratio</div>
+    <div class="card-value" id="val-co">—</div>
+    <div class="card-unit">baseline / live</div>
+  </div>
+</div>
+
+<!-- ── DETAIL ROW ── -->
+<div class="detail-row">
+  <div class="detail-card">
+    <span class="d-label">Physics Engine</span>
+    <span class="d-value" id="d-physics"><span class="state-tag tag-unknown">—</span></span>
+  </div>
+  <div class="detail-card">
+    <span class="d-label">ML Model (RF)</span>
+    <span class="d-value" id="d-rf"><span class="state-tag tag-unknown">—</span></span>
+  </div>
+  <div class="detail-card">
+    <span class="d-label">Device ID</span>
+    <span class="d-value" id="d-id" style="color:var(--muted);font-size:0.82rem">—</span>
+  </div>
+</div>
+
+<!-- ── GRAPH ── -->
+<div class="chart-section">
+  <div class="chart-header">
+    <span class="chart-title">Live History (last 60 min from tab open)</span>
+    <div class="chart-legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#f97316"></div>Smoke Ratio</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>CO Ratio</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#22c55e"></div>Temp (°C / 10)</div>
+    </div>
+  </div>
+  <canvas id="chart"></canvas>
+</div>
+
+<script>
+  // ── CONFIG — fill these in ──────────────────────────────────────────────
+  const MQTT_HOST     = '50c379b2de86433887f902bfe22b8dc4.s1.eu.hivemq.cloud';
+  const MQTT_PORT     = 8884;                  // HiveMQ Cloud WebSocket TLS port
+  const MQTT_USER     = 'sentinel';
+  const MQTT_PASS     = 'Sentinel1';
+  const TOPIC_SENSOR  = 'sentinel/sensor';
+  const TOPIC_ALERT   = 'sentinel/alert';
+  const MAX_POINTS    = 7200;                  // 60 min × 2 Hz × 60 s = 7200 samples
+  // ────────────────────────────────────────────────────────────────────────
+
+  // ── Chart setup ─────────────────────────────────────────────────────────
+  const ctx = document.getElementById('chart').getContext('2d');
+  const chartData = { labels: [], smoke: [], co: [], temp: [] };
+
+  const chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: chartData.labels,
+      datasets: [
+        {
+          label: 'Smoke',
+          data: chartData.smoke,
+          borderColor: '#f97316',
+          backgroundColor: 'rgba(249,115,22,0.07)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: true,
+        },
+        {
+          label: 'CO',
+          data: chartData.co,
+          borderColor: '#3b82f6',
+          backgroundColor: 'rgba(59,130,246,0.07)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: true,
+        },
+        {
+          label: 'Temp/10',
+          data: chartData.temp,
+          borderColor: '#22c55e',
+          backgroundColor: 'transparent',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.3,
+          borderDash: [4, 3],
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: {
+          ticks: {
+            color: '#555',
+            maxTicksLimit: 8,
+            maxRotation: 0,
+          },
+          grid: { color: '#1f1f1f' },
+        },
+        y: {
+          min: 0,
+          ticks: { color: '#555' },
+          grid: { color: '#1f1f1f' },
+        },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#1a1a1a',
+          borderColor: '#2a2a2a',
+          borderWidth: 1,
+          titleColor: '#aaa',
+          bodyColor: '#e0e0e0',
+        },
+      },
+    },
+  });
+
+  function pushChartPoint(smoke, co, temp) {
+    const now = new Date();
+    const label = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    chartData.labels.push(label);
+    chartData.smoke.push(parseFloat(smoke.toFixed(3)));
+    chartData.co.push(parseFloat(co.toFixed(3)));
+    chartData.temp.push(parseFloat((temp / 10).toFixed(3)));
+
+    if (chartData.labels.length > MAX_POINTS) {
+      chartData.labels.shift();
+      chartData.smoke.shift();
+      chartData.co.shift();
+      chartData.temp.shift();
+    }
+
+    chart.update('none');
+  }
+
+  // ── UI helpers ───────────────────────────────────────────────────────────
+  function setConnection(connected) {
+    const dot   = document.getElementById('conn-dot');
+    const label = document.getElementById('conn-label');
+    dot.className   = connected ? 'connected' : 'disconnected';
+    label.textContent = connected ? 'Connected' : 'Disconnected';
+  }
+
+  function stateTag(state) {
+    const cls = ['NORMAL','WARNING','ALARM'].includes(state) ? `tag-${state}` : 'tag-unknown';
+    return `<span class="state-tag ${cls}">${state || '—'}</span>`;
+  }
+
+  function updateBanner(state) {
+    const banner = document.getElementById('status-banner');
+    const label  = document.getElementById('status-label');
+    const sub    = document.getElementById('status-sub');
+    banner.className = state;
+    label.textContent = state;
+    const msgs = {
+      NORMAL:  'All sensors within safe range',
+      WARNING: 'Elevated readings detected — monitor closely',
+      ALARM:   'Hazard detected — take action immediately',
+    };
+    sub.textContent = msgs[state] || '';
+  }
+
+  function updateUI(d) {
+    // Banner
+    updateBanner(d.state);
+
+    // Last update
+    document.getElementById('last-update').textContent =
+      'Last update: ' + new Date().toLocaleTimeString();
+
+    // Cards
+    document.getElementById('val-temp').textContent  = parseFloat(d.temp).toFixed(1);
+    document.getElementById('val-hum').textContent   = parseFloat(d.humidity).toFixed(1);
+    document.getElementById('val-smoke').textContent = parseFloat(d.smoke).toFixed(3);
+    document.getElementById('val-co').textContent    = parseFloat(d.co).toFixed(3);
+
+    // Detail row
+    document.getElementById('d-physics').innerHTML = stateTag(d.physics);
+    document.getElementById('d-rf').innerHTML      = stateTag(d.rf);
+    document.getElementById('d-id').textContent    = d.id || '—';
+
+    // Chart
+    pushChartPoint(parseFloat(d.smoke), parseFloat(d.co), parseFloat(d.temp));
+  }
+
+  // ── MQTT connection ───────────────────────────────────────────────────────
+  const client = mqtt.connect(`wss://${MQTT_HOST}:${MQTT_PORT}/mqtt`, {
+    username:  MQTT_USER,
+    password:  MQTT_PASS,
+    clientId:  'sentinel-dash-' + Math.random().toString(16).slice(2, 8),
+    reconnectPeriod: 3000,
+    keepalive: 30,
+  });
+
+  client.on('connect', () => {
+    setConnection(true);
+    client.subscribe(TOPIC_SENSOR);
+    client.subscribe(TOPIC_ALERT);
+  });
+
+  client.on('reconnect', () => setConnection(false));
+  client.on('offline',   () => setConnection(false));
+  client.on('error',     () => setConnection(false));
+
+  client.on('message', (topic, message) => {
+    try {
+      const d = JSON.parse(message.toString());
+      updateUI(d);
+    } catch (e) {
+      console.warn('Failed to parse MQTT message:', e);
+    }
+  });
+</script>
+</body>
+</html>
