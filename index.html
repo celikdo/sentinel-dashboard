@@ -197,14 +197,23 @@
     .tag-ALARM   { background: rgba(239,68,68,0.15);  color: var(--red); }
     .tag-unknown { background: rgba(102,102,102,0.15); color: var(--muted); }
 
-    /* ── GRAPH ── */
-    .chart-section {
+    /* ── GRAPHS ── */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
       margin: 16px 24px 24px;
+    }
+
+    @media (max-width: 700px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+
+    .chart-section {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 16px;
-      flex: 1;
     }
 
     .chart-header {
@@ -306,17 +315,33 @@
   </div>
 </div>
 
-<!-- ── GRAPH ── -->
-<div class="chart-section">
-  <div class="chart-header">
-    <span class="chart-title">Live History (last 60 min from tab open)</span>
-    <div class="chart-legend">
-      <div class="legend-item"><div class="legend-dot" style="background:#f97316"></div>Smoke Ratio</div>
-      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>CO Ratio</div>
-      <div class="legend-item"><div class="legend-dot" style="background:#22c55e"></div>Temp (°C / 10)</div>
+<!-- ── GRAPHS ── -->
+<div class="charts-grid">
+
+  <!-- Chart 1: Temperature + Humidity -->
+  <div class="chart-section">
+    <div class="chart-header">
+      <span class="chart-title">Temperature &amp; Humidity</span>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#22c55e"></div>Temp (°C) →</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#a78bfa"></div>← Humidity (%)</div>
+      </div>
     </div>
+    <canvas id="chart-env"></canvas>
   </div>
-  <canvas id="chart"></canvas>
+
+  <!-- Chart 2: CO + Smoke Ratios -->
+  <div class="chart-section">
+    <div class="chart-header">
+      <span class="chart-title">Gas &amp; Smoke Ratios</span>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#f97316"></div>Smoke Ratio</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>CO Ratio</div>
+      </div>
+    </div>
+    <canvas id="chart-gas"></canvas>
+  </div>
+
 </div>
 
 <script>
@@ -330,44 +355,48 @@
   const MAX_POINTS    = 7200;                  // 60 min × 2 Hz × 60 s = 7200 samples
   // ────────────────────────────────────────────────────────────────────────
 
-  // ── Chart setup ─────────────────────────────────────────────────────────
-  const ctx = document.getElementById('chart').getContext('2d');
-  const chartData = { labels: [], smoke: [], co: [], temp: [] };
+  // ── Shared chart options helpers ────────────────────────────────────────
+  const sharedScaleX = {
+    ticks: { color: '#555', maxTicksLimit: 6, maxRotation: 0 },
+    grid:  { color: '#1f1f1f' },
+  };
+  const sharedTooltip = {
+    backgroundColor: '#1a1a1a',
+    borderColor: '#2a2a2a',
+    borderWidth: 1,
+    titleColor: '#aaa',
+    bodyColor: '#e0e0e0',
+  };
 
-  const chart = new Chart(ctx, {
+  // ── Chart 1: Temperature (right) + Humidity (left) ───────────────────────
+  const envData = { labels: [], temp: [], hum: [] };
+
+  const chartEnv = new Chart(document.getElementById('chart-env').getContext('2d'), {
     type: 'line',
     data: {
-      labels: chartData.labels,
+      labels: envData.labels,
       datasets: [
         {
-          label: 'Smoke',
-          data: chartData.smoke,
-          borderColor: '#f97316',
-          backgroundColor: 'rgba(249,115,22,0.07)',
+          label: 'Humidity (%)',
+          data: envData.hum,
+          borderColor: '#a78bfa',
+          backgroundColor: 'rgba(167,139,250,0.07)',
           borderWidth: 1.5,
           pointRadius: 0,
           tension: 0.3,
           fill: true,
+          yAxisID: 'yHum',
         },
         {
-          label: 'CO',
-          data: chartData.co,
-          borderColor: '#3b82f6',
-          backgroundColor: 'rgba(59,130,246,0.07)',
-          borderWidth: 1.5,
-          pointRadius: 0,
-          tension: 0.3,
-          fill: true,
-        },
-        {
-          label: 'Temp/10',
-          data: chartData.temp,
+          label: 'Temp (°C)',
+          data: envData.temp,
           borderColor: '#22c55e',
           backgroundColor: 'transparent',
           borderWidth: 1.5,
           pointRadius: 0,
           tension: 0.3,
           borderDash: [4, 3],
+          yAxisID: 'yTemp',
         },
       ],
     },
@@ -376,50 +405,95 @@
       animation: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
-        x: {
-          ticks: {
-            color: '#555',
-            maxTicksLimit: 8,
-            maxRotation: 0,
-          },
+        x: sharedScaleX,
+        yHum: {
+          position: 'left',
+          min: 0,
+          max: 100,
+          ticks: { color: '#a78bfa', callback: v => v + '%' },
           grid: { color: '#1f1f1f' },
+          title: { display: true, text: 'Humidity (%)', color: '#a78bfa', font: { size: 10 } },
         },
+        yTemp: {
+          position: 'right',
+          min: 0,
+          max: 80,
+          ticks: { color: '#22c55e', callback: v => v + '°C' },
+          grid: { drawOnChartArea: false },
+          title: { display: true, text: 'Temp (°C)', color: '#22c55e', font: { size: 10 } },
+        },
+      },
+      plugins: { legend: { display: false }, tooltip: sharedTooltip },
+    },
+  });
+
+  // ── Chart 2: Smoke Ratio + CO Ratio ─────────────────────────────────────
+  const gasData = { labels: [], smoke: [], co: [] };
+
+  const chartGas = new Chart(document.getElementById('chart-gas').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: gasData.labels,
+      datasets: [
+        {
+          label: 'Smoke Ratio',
+          data: gasData.smoke,
+          borderColor: '#f97316',
+          backgroundColor: 'rgba(249,115,22,0.07)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: true,
+        },
+        {
+          label: 'CO Ratio',
+          data: gasData.co,
+          borderColor: '#3b82f6',
+          backgroundColor: 'rgba(59,130,246,0.07)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.3,
+          fill: true,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: sharedScaleX,
         y: {
           min: 0,
           ticks: { color: '#555' },
           grid: { color: '#1f1f1f' },
+          title: { display: true, text: 'Ratio', color: '#555', font: { size: 10 } },
         },
       },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          backgroundColor: '#1a1a1a',
-          borderColor: '#2a2a2a',
-          borderWidth: 1,
-          titleColor: '#aaa',
-          bodyColor: '#e0e0e0',
-        },
-      },
+      plugins: { legend: { display: false }, tooltip: sharedTooltip },
     },
   });
 
-  function pushChartPoint(smoke, co, temp) {
-    const now = new Date();
-    const label = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  function pushChartPoint(smoke, co, temp, hum) {
+    const label = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-    chartData.labels.push(label);
-    chartData.smoke.push(parseFloat(smoke.toFixed(3)));
-    chartData.co.push(parseFloat(co.toFixed(3)));
-    chartData.temp.push(parseFloat((temp / 10).toFixed(3)));
+    envData.labels.push(label);
+    envData.temp.push(parseFloat(temp.toFixed(1)));
+    envData.hum.push(parseFloat(hum.toFixed(1)));
 
-    if (chartData.labels.length > MAX_POINTS) {
-      chartData.labels.shift();
-      chartData.smoke.shift();
-      chartData.co.shift();
-      chartData.temp.shift();
+    gasData.labels.push(label);
+    gasData.smoke.push(parseFloat(smoke.toFixed(3)));
+    gasData.co.push(parseFloat(co.toFixed(3)));
+
+    if (envData.labels.length > MAX_POINTS) {
+      envData.labels.shift(); envData.temp.shift(); envData.hum.shift();
+    }
+    if (gasData.labels.length > MAX_POINTS) {
+      gasData.labels.shift(); gasData.smoke.shift(); gasData.co.shift();
     }
 
-    chart.update('none');
+    chartEnv.update('none');
+    chartGas.update('none');
   }
 
   // ── UI helpers ───────────────────────────────────────────────────────────
@@ -468,8 +542,8 @@
     document.getElementById('d-rf').innerHTML      = stateTag(d.rf);
     document.getElementById('d-id').textContent    = d.id || '—';
 
-    // Chart
-    pushChartPoint(parseFloat(d.smoke), parseFloat(d.co), parseFloat(d.temp));
+    // Charts
+    pushChartPoint(parseFloat(d.smoke), parseFloat(d.co), parseFloat(d.temp), parseFloat(d.humidity));
   }
 
   // ── MQTT connection ───────────────────────────────────────────────────────
