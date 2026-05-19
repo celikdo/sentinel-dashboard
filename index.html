@@ -16,6 +16,7 @@
       --text:      #e0e0e0;
       --muted:     #666;
       --green:     #22c55e;
+      --yellow:    #eab308;
       --orange:    #f97316;
       --red:       #ef4444;
       --blue:      #3b82f6;
@@ -80,9 +81,10 @@
       transition: border-color 0.4s, background 0.4s;
     }
 
-    #status-banner.NORMAL  { border-color: var(--green);  background: rgba(34,197,94,0.07); }
-    #status-banner.WARNING { border-color: var(--orange); background: rgba(249,115,22,0.07); }
-    #status-banner.ALARM   { border-color: var(--red);    background: rgba(239,68,68,0.10); }
+    #status-banner.NORMAL      { border-color: var(--green);  background: rgba(34,197,94,0.07); }
+    #status-banner.WARNING     { border-color: var(--orange); background: rgba(249,115,22,0.07); }
+    #status-banner.ALARM       { border-color: var(--red);    background: rgba(239,68,68,0.10); }
+    #status-banner.CALIBRATING { border-color: var(--yellow); background: rgba(234,179,8,0.07); }
 
     #status-label {
       font-size: 1.4rem;
@@ -91,9 +93,10 @@
       transition: color 0.4s;
     }
 
-    #status-banner.NORMAL  #status-label { color: var(--green); }
-    #status-banner.WARNING #status-label { color: var(--orange); }
-    #status-banner.ALARM   #status-label { color: var(--red); }
+    #status-banner.NORMAL      #status-label { color: var(--green); }
+    #status-banner.WARNING     #status-label { color: var(--orange); }
+    #status-banner.ALARM       #status-label { color: var(--red); }
+    #status-banner.CALIBRATING #status-label { color: var(--yellow); }
 
     #status-sub {
       font-size: 0.78rem;
@@ -514,18 +517,19 @@
     const label  = document.getElementById('status-label');
     const sub    = document.getElementById('status-sub');
     banner.className = state;
-    label.textContent = state;
+    label.textContent = state === 'CALIBRATING' ? 'CALIBRATING' : state;
     const msgs = {
-      NORMAL:  'All sensors within safe range',
-      WARNING: 'Elevated readings detected — monitor closely',
-      ALARM:   'Hazard detected — take action immediately',
+      NORMAL:      'All sensors within safe range',
+      WARNING:     'Elevated readings detected — monitor closely',
+      ALARM:       'Hazard detected — take action immediately',
+      CALIBRATING: 'Sensor calibration in progress… please wait',
     };
     sub.textContent = msgs[state] || '';
   }
 
   function updateUI(d) {
-    // Banner
-    updateBanner(d.state);
+    // Banner — show CALIBRATING state if device is not yet calibrated
+    updateBanner(d.calibrated === false ? 'CALIBRATING' : d.state);
 
     // Last update
     document.getElementById('last-update').textContent =
