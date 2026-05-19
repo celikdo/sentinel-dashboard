@@ -512,24 +512,32 @@
     return `<span class="state-tag ${cls}">${state || '—'}</span>`;
   }
 
-  function updateBanner(state) {
+  function updateBanner(state, calibRemaining) {
     const banner = document.getElementById('status-banner');
     const label  = document.getElementById('status-label');
     const sub    = document.getElementById('status-sub');
     banner.className = state;
     label.textContent = state === 'CALIBRATING' ? 'CALIBRATING' : state;
     const msgs = {
-      NORMAL:      'All sensors within safe range',
-      WARNING:     'Elevated readings detected — monitor closely',
-      ALARM:       'Hazard detected — take action immediately',
-      CALIBRATING: 'Sensor calibration in progress… please wait',
+      NORMAL:  'All sensors within safe range',
+      WARNING: 'Elevated readings detected — monitor closely',
+      ALARM:   'Hazard detected — take action immediately',
     };
-    sub.textContent = msgs[state] || '';
+    if (state === 'CALIBRATING') {
+      sub.textContent = calibRemaining > 0
+        ? `Sensor calibration in progress — ${calibRemaining}s remaining`
+        : 'Sensor calibration in progress…';
+    } else {
+      sub.textContent = msgs[state] || '';
+    }
   }
 
   function updateUI(d) {
     // Banner — show CALIBRATING state if device is not yet calibrated
-    updateBanner(d.calibrated === false ? 'CALIBRATING' : d.state);
+    updateBanner(
+      d.calibrated === false ? 'CALIBRATING' : d.state,
+      d.calib_remaining || 0
+    );
 
     // Last update
     document.getElementById('last-update').textContent =
