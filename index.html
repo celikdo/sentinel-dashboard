@@ -539,6 +539,9 @@
       d.calib_remaining || 0
     );
 
+    // Skip cards and charts until calibration is complete
+    if (d.calibrated === false) return;
+
     // Last update
     document.getElementById('last-update').textContent =
       'Last update: ' + new Date().toLocaleTimeString();
